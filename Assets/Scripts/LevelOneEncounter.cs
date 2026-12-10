@@ -7,7 +7,7 @@ using Vuforia;
 
 public sealed class LevelOneEncounter : MonoBehaviour
 {
-    private enum Step { Approach, Encounter, Align, Rotate, TimedOut, Complete }
+    private enum Step { FaceEachOther, Greeting, Approach, Battle, TimedOut, Complete }
 
     [Header("Marqueurs et modèles")]
     [SerializeField] private ImageTargetBehaviour pikachuTarget;
@@ -15,18 +15,21 @@ public sealed class LevelOneEncounter : MonoBehaviour
     [SerializeField] private ImageTargetBehaviour absolTarget;
     [SerializeField] private Animator pikachu;
     [SerializeField] private Animator brutalibre;
-    [SerializeField] private AnimationClip pikachuClip;
-    [SerializeField] private AnimationClip brutalibreClip;
+    [SerializeField] private AnimationClip pikachuIdle;
+    [SerializeField] private AnimationClip brutalibreIdle;
+    [SerializeField] private AnimationClip pikachuWaving;
+    [SerializeField] private AnimationClip brutalibreWaving;
+    [SerializeField] private AnimationClip pikachuFireball;
+    [SerializeField] private AnimationClip brutalibreBoxing;
 
     [Header("Conditions")]
-    [SerializeField, Min(0.01f)] private float approachDistance = 0.12f;
+    [SerializeField, Min(0.01f)] private float approachDistance = 0.14f;
     [SerializeField, Min(0)] private float distanceTolerance = 0.02f;
-    [SerializeField, Range(0, 40)] private float alignmentAngle = 25f;
-    [SerializeField, Range(45, 180)] private float rotationAngle = 55f;
+    [SerializeField, Range(0, 60)] private float facingAngle = 35f;
     [SerializeField, Range(0, 15)] private float angleTolerance = 10f;
+    [SerializeField, Min(0)] private float facingDuration = 0.2f;
     [SerializeField, Min(0.1f)] private float holdDuration = 2f;
-    [SerializeField, Min(1)] private float rotationTimeLimit = 15f;
-    [SerializeField, Range(0.1f, 0.9f)] private float pikachuScale = 0.5f;
+    [SerializeField, Min(1)] private float approachTimeLimit = 15f;
 
     [Header("Interface et progression")]
     [SerializeField] private Text title;
@@ -40,32 +43,53 @@ public sealed class LevelOneEncounter : MonoBehaviour
 
     private Step step;
     private PlayableGraph graph;
-    private AnimationClipPlayable pikachuAnimation;
-    private AnimationClipPlayable brutalibreAnimation;
-    private Vector3 originalScale;
-    private float encounterTime;
-    private float rotationTime;
+    private AnimationPlayableOutput pikachuOutput;
+    private AnimationPlayableOutput brutalibreOutput;
+    private AnimationClipPlayable pikachuWaiting;
+    private AnimationClipPlayable brutalibreWaiting;
+    private AnimationClipPlayable pikachuGreeting;
+    private AnimationClipPlayable brutalibreGreeting;
+    private AnimationClipPlayable pikachuAttack;
+    private AnimationClipPlayable brutalibreAttack;
+    private float facingTime;
+    private float animationTime;
+    private float approachTime;
     private float heldTime;
     private bool closeEnough;
-    private bool rotatedEnough;
+    private bool facing;
+    private bool readyToApproach;
 
     private void Awake()
     {
-        originalScale = pikachu.transform.localScale;
         graph = PlayableGraph.Create(nameof(LevelOneEncounter));
         graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
-        pikachuAnimation = AddAnimation(pikachu, pikachuClip);
-        brutalibreAnimation = AddAnimation(brutalibre, brutalibreClip);
+        pikachuOutput = AnimationPlayableOutput.Create(graph, pikachu.name, pikachu);
+        brutalibreOutput = AnimationPlayableOutput.Create(graph, brutalibre.name, brutalibre);
+        pikachuWaiting = AddAnimation(pikachuIdle);
+        brutalibreWaiting = AddAnimation(brutalibreIdle);
+        pikachuGreeting = AddAnimation(pikachuWaving);
+        brutalibreGreeting = AddAnimation(brutalibreWaving);
+        pikachuAttack = AddAnimation(pikachuFireball);
+        brutalibreAttack = AddAnimation(brutalibreBoxing);
         graph.Play();
         Restart();
     }
 
-    private AnimationClipPlayable AddAnimation(Animator animator, AnimationClip clip)
+    private AnimationClipPlayable AddAnimation(AnimationClip clip)
     {
         var playable = AnimationClipPlayable.Create(graph, clip);
         playable.SetSpeed(0);
-        AnimationPlayableOutput.Create(graph, animator.name, animator).SetSourcePlayable(playable);
         return playable;
+    }
+
+    private void StartAnimations(AnimationClipPlayable pikachuAnimation, AnimationClipPlayable brutalibreAnimation)
+    {
+        animationTime = 0f;
+        pikachuAnimation.SetTime(0f);
+        brutalibreAnimation.SetTime(0f);
+        pikachuOutput.SetSourcePlayable(pikachuAnimation);
+        brutalibreOutput.SetSourcePlayable(brutalibreAnimation);
+        graph.Evaluate();
     }
 
     private void OnDestroy()
@@ -79,73 +103,112 @@ public sealed class LevelOneEncounter : MonoBehaviour
         bool bothTracked = pikachuTarget.TargetStatus.Status == Status.TRACKED
             && brutalibreTarget.TargetStatus.Status == Status.TRACKED;
 
+        float deltaTime = Time.unscaledDeltaTime;
+        if (step == Step.FaceEachOther || step == Step.TimedOut)
+            PlayLoop(pikachuWaiting, brutalibreWaiting, deltaTime);
         if (bothTracked)
-        {
-            Transform a = pikachuTarget.transform;
-            Transform b = brutalibreTarget.transform;
-            // Image targets lie in their local XZ plane. Compare their headings on Pikachu's card.
-            Vector3 heading = Vector3.ProjectOnPlane(b.forward, a.up);
-            float angle = heading.sqrMagnitude > 0.001f ? Vector3.Angle(a.forward, heading) : 0f;
-            Advance(Vector3.Distance(a.position, b.position), angle, Time.unscaledDeltaTime);
-        }
+            Advance(pikachuTarget.transform, brutalibreTarget.transform, deltaTime);
 
         UpdateDisplay(bothTracked);
     }
 
-    private void Advance(float distance, float angle, float deltaTime)
+    private static bool AreFacing(Transform a, Transform b, Vector3 aToB, float angle)
     {
-        closeEnough = distance <= approachDistance + (closeEnough ? distanceTolerance : 0f);
+        // The printed top of a Vuforia image target points along its local +Z axis.
+        Vector3 directionA = Vector3.ProjectOnPlane(aToB, a.up);
+        Vector3 directionB = Vector3.ProjectOnPlane(-aToB, b.up);
+        return Vector3.Dot(a.up, b.up) >= 0.85f
+            && directionA.sqrMagnitude > 0.0001f && directionB.sqrMagnitude > 0.0001f
+            && Vector3.Angle(a.forward, directionA) <= angle
+            && Vector3.Angle(b.forward, directionB) <= angle;
+    }
+
+    private void Advance(Transform a, Transform b, float deltaTime)
+    {
+        Vector3 aToB = b.position - a.position;
+        float distance = aToB.magnitude;
+        float separationDistance = approachDistance + distanceTolerance;
+        closeEnough = distance <= (closeEnough ? separationDistance : approachDistance);
+        facing = AreFacing(a, b, aToB, facingAngle + (facing ? angleTolerance : 0f));
 
         switch (step)
         {
+            case Step.FaceEachOther:
+                facingTime = facing ? facingTime + deltaTime : 0f;
+                if (facing && facingTime >= facingDuration)
+                {
+                    readyToApproach = distance > separationDistance;
+                    step = Step.Greeting;
+                    StartAnimations(pikachuGreeting, brutalibreGreeting);
+                }
+                break;
+
+            case Step.Greeting:
+                readyToApproach |= distance > separationDistance;
+                PlayLoop(pikachuGreeting, brutalibreGreeting, deltaTime);
+                if (animationTime >= Mathf.Max(pikachuWaving.length, brutalibreWaving.length))
+                    step = Step.Approach;
+                break;
+
             case Step.Approach:
-                if (closeEnough)
-                    step = Step.Encounter;
+                readyToApproach |= distance > separationDistance;
+                if (readyToApproach && facing && distance <= approachDistance)
+                {
+                    step = Step.Battle;
+                    StartAnimations(pikachuAttack, brutalibreAttack);
+                }
+                else
+                {
+                    approachTime += deltaTime;
+                    if (approachTime >= approachTimeLimit)
+                    {
+                        step = Step.TimedOut;
+                        StartAnimations(pikachuWaiting, brutalibreWaiting);
+                    }
+                    else
+                    {
+                        PlayLoop(pikachuGreeting, brutalibreGreeting, deltaTime);
+                    }
+                }
                 break;
 
-            case Step.Encounter:
-                encounterTime += deltaTime;
-                SampleEncounter(encounterTime);
-                if (encounterTime >= Mathf.Max(pikachuClip.length, brutalibreClip.length))
-                    step = Step.Align;
-                break;
-
-            case Step.Align:
-                if (closeEnough && angle <= alignmentAngle)
-                    step = Step.Rotate;
-                break;
-
-            case Step.Rotate:
-                UpdateRotation(angle, deltaTime);
+            case Step.Battle:
+                UpdateBattle(deltaTime);
                 break;
         }
     }
 
-    private void SampleEncounter(float seconds)
+    private void PlayLoop(AnimationClipPlayable pikachuAnimation, AnimationClipPlayable brutalibreAnimation, float deltaTime)
     {
-        pikachuAnimation.SetTime(Mathf.Min(seconds, pikachuClip.length));
-        brutalibreAnimation.SetTime(Mathf.Min(seconds, brutalibreClip.length));
+        animationTime += deltaTime;
+        pikachuAnimation.SetTime(Mathf.Repeat(animationTime, pikachuAnimation.GetAnimationClip().length));
+        brutalibreAnimation.SetTime(Mathf.Repeat(animationTime, brutalibreAnimation.GetAnimationClip().length));
         graph.Evaluate();
     }
 
-    private void UpdateRotation(float angle, float deltaTime)
+    private void UpdateBattle(float deltaTime)
     {
-        float threshold = rotationAngle - (rotatedEnough ? angleTolerance : 0f);
-        rotatedEnough = closeEnough && angle >= threshold;
-        pikachu.transform.localScale = originalScale * (rotatedEnough ? pikachuScale : 1f);
-        heldTime = rotatedEnough ? heldTime + deltaTime : 0f;
-        rotationTime += deltaTime;
+        if (!facing || !closeEnough)
+        {
+            heldTime = 0f;
+            return;
+        }
 
-        if (heldTime >= holdDuration)
+        float battleDuration = Mathf.Max(pikachuFireball.length, brutalibreBoxing.length);
+        animationTime = Mathf.Min(animationTime + deltaTime, battleDuration);
+        heldTime += deltaTime;
+        pikachuAttack.SetTime(Mathf.Min(animationTime, pikachuFireball.length));
+        // The boxing clip is half as long as Fireball, so Brutalibré keeps attacking until the end.
+        brutalibreAttack.SetTime(animationTime < battleDuration
+            ? Mathf.Repeat(animationTime, brutalibreBoxing.length)
+            : brutalibreBoxing.length);
+        graph.Evaluate();
+
+        if (animationTime >= battleDuration && heldTime >= holdDuration)
         {
             step = Step.Complete;
-            SetAbsolUnlocked(true);
+            absolTarget.gameObject.SetActive(true);
             onLevelTwoUnlocked.Invoke();
-        }
-        else if (rotationTime >= rotationTimeLimit)
-        {
-            step = Step.TimedOut;
-            pikachu.transform.localScale = originalScale;
         }
     }
 
@@ -153,61 +216,57 @@ public sealed class LevelOneEncounter : MonoBehaviour
     {
         if (step == Step.TimedOut)
         {
-            step = Step.Align;
+            step = Step.Approach;
+            StartAnimations(pikachuGreeting, brutalibreGreeting);
         }
         else
         {
-            step = Step.Approach;
-            encounterTime = 0f;
-            SampleEncounter(0f);
-            SetAbsolUnlocked(false);
+            step = Step.FaceEachOther;
+            StartAnimations(pikachuWaiting, brutalibreWaiting);
+            absolTarget.gameObject.SetActive(false);
         }
 
         closeEnough = false;
-        rotatedEnough = false;
-        rotationTime = 0f;
+        facing = false;
+        readyToApproach = false;
+        facingTime = 0f;
+        approachTime = 0f;
         heldTime = 0f;
-        pikachu.transform.localScale = originalScale;
-    }
-
-    private void SetAbsolUnlocked(bool unlocked)
-    {
-        absolTarget.gameObject.SetActive(unlocked);
     }
 
     private void UpdateDisplay(bool bothTracked)
     {
-        title.text = LevelTwoUnlocked ? "Niveau 2 débloqué" : "Niveau 1";
+        title.text = LevelTwoUnlocked ? "Niveau 2 débloqué" : "Niveau 1 · Duel Pokémon";
         scoreDisplay.text = LevelTwoUnlocked ? "Score  100" : "Score  0";
-        restartLabel.text = step == Step.TimedOut ? "Réessayer la rotation" : "Recommencer";
+        restartLabel.text = step == Step.TimedOut ? "Réessayer l’approche" : "Recommencer";
 
         if (step == Step.Complete)
             instruction.text = "Niveau 1 réussi ! Présentez la carte d’Absol.";
         else if (step == Step.TimedOut)
-            instruction.text = "Temps écoulé. Réessayez la rotation.";
+            instruction.text = "Temps écoulé. Réessayez de rapprocher les cartes.";
         else if (!bothTracked)
-            instruction.text = step == Step.Approach
+            instruction.text = step == Step.FaceEachOther
                 ? "Présentez les cartes de Pikachu et de Brutalibré."
                 : "En pause. Replacez Pikachu et Brutalibré devant la caméra.";
         else
             instruction.text = step switch
             {
-                Step.Approach => "Rapprochez les deux cartes.",
-                Step.Encounter => "Pikachu et Brutalibré se combattent.",
-                Step.Align => "Gardez les cartes proches et orientez-les dans le même sens.",
-                Step.Rotate => RotationInstruction(),
+                Step.FaceEachOther => "Tournez le haut de chaque carte vers l’autre.",
+                Step.Greeting => "Pikachu et Brutalibré se saluent.",
+                Step.Approach => ApproachInstruction(),
+                Step.Battle => facing && closeEnough
+                    ? "Le combat commence ! Gardez les cartes proches et face à face."
+                    : "Combat en pause. Rapprochez les cartes face à face.",
                 _ => string.Empty
             };
     }
 
-    private string RotationInstruction()
+    private string ApproachInstruction()
     {
-        int remaining = Mathf.Max(0, Mathf.CeilToInt(rotationTimeLimit - rotationTime));
-        if (rotatedEnough)
-            return $"Gardez cette position ({heldTime:0.0}/{holdDuration:0.#} s) · {remaining} s restantes";
+        int remaining = Mathf.Max(0, Mathf.CeilToInt(approachTimeLimit - approachTime));
+        if (!readyToApproach)
+            return $"Écartez un peu les cartes, puis rapprochez-les. ({remaining} s)";
 
-        return closeEnough
-            ? $"Tournez une carte d’au moins {rotationAngle:0}° sur la table · {remaining} s restantes"
-            : $"Rapprochez les deux cartes · {remaining} s restantes";
+        return $"Rapprochez les cartes face à face. ({remaining} s)";
     }
 }
