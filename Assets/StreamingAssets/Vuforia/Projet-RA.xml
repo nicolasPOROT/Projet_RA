@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<QCARConfig>
+  <Tracking>
+    <ImageTarget name="brutalibre" size="1644.000000 2211.000000" />
+    <ImageTarget name="absol" size="1484.000000 2020.000000" />
+  </Tracking>
+</QCARConfig>
