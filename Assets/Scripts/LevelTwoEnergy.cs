@@ -126,7 +126,7 @@ public sealed class LevelTwoEnergy : MonoBehaviour
         // The unit cube's local X/Z bounds match the visible rectangle.
         Vector3 cardCenter = dropZone.InverseTransformPoint(energyTarget.transform.position);
         float height = Vector3.Dot(energyTarget.transform.position - dropZone.position, dropZone.up);
-        if (Mathf.Abs(cardCenter.x) <= 0.5f && Mathf.Abs(cardCenter.z) <= 0.5f && Mathf.Abs(height) <= 0.04f)
+        if (Mathf.Abs(cardCenter.x) <= 0.5f && Mathf.Abs(cardCenter.z) <= 0.5f && Mathf.Abs(height) <= 0.5f)
         {
             step = Step.Delivered;
             dropZone.gameObject.SetActive(false);
