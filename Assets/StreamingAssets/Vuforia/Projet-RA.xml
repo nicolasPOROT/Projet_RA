@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <QCARConfig>
   <Tracking>
-    <ImageTarget name="pikachu" size="0.080000000 0.110320988" />
-    <ImageTarget name="brutalibre" size="0.080000000 0.107591241" />
-    <ImageTarget name="absol" size="0.080000000 0.108894879" />
+    <ImageTarget name="arene" size="1000.000000 1392.572998" />
+    <ImageTarget name="energy" size="1000.000000 709.663330" />
+    <ImageTarget name="pikachu" size="810.000000 1117.000000" />
+    <ImageTarget name="brutalibre" size="1644.000000 2211.000000" />
+    <ImageTarget name="absol" size="1484.000000 2020.000000" />
   </Tracking>
 </QCARConfig>
