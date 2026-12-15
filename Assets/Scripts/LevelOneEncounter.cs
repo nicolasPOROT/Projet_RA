@@ -12,7 +12,7 @@ public sealed class LevelOneEncounter : MonoBehaviour
     [Header("Marqueurs et modèles")]
     [SerializeField] private ImageTargetBehaviour pikachuTarget;
     [SerializeField] private ImageTargetBehaviour brutalibreTarget;
-    [SerializeField] private ImageTargetBehaviour absolTarget;
+    [SerializeField] private LevelTwoEnergy levelTwo;
     [SerializeField] private Animator pikachu;
     [SerializeField] private Animator brutalibre;
     [SerializeField] private AnimationClip pikachuIdle;
@@ -39,7 +39,7 @@ public sealed class LevelOneEncounter : MonoBehaviour
     [SerializeField] private UnityEvent onLevelTwoUnlocked = new();
 
     public bool LevelTwoUnlocked => step == Step.Complete;
-    public int Score => LevelTwoUnlocked ? 100 : 0;
+    public int Score => LevelTwoUnlocked ? (levelTwo.Delivered ? 200 : 100) : 0;
 
     private Step step;
     private PlayableGraph graph;
@@ -106,7 +106,9 @@ public sealed class LevelOneEncounter : MonoBehaviour
         float deltaTime = Time.unscaledDeltaTime;
         if (step == Step.FaceEachOther || step == Step.TimedOut)
             PlayLoop(pikachuWaiting, brutalibreWaiting, deltaTime);
-        if (bothTracked)
+        if (LevelTwoUnlocked)
+            levelTwo.Tick();
+        else if (bothTracked)
             Advance(pikachuTarget.transform, brutalibreTarget.transform, deltaTime);
 
         UpdateDisplay(bothTracked);
@@ -207,7 +209,7 @@ public sealed class LevelOneEncounter : MonoBehaviour
         if (animationTime >= battleDuration && heldTime >= holdDuration)
         {
             step = Step.Complete;
-            absolTarget.gameObject.SetActive(true);
+            levelTwo.Begin();
             onLevelTwoUnlocked.Invoke();
         }
     }
@@ -223,7 +225,7 @@ public sealed class LevelOneEncounter : MonoBehaviour
         {
             step = Step.FaceEachOther;
             StartAnimations(pikachuWaiting, brutalibreWaiting);
-            absolTarget.gameObject.SetActive(false);
+            levelTwo.ResetLevel();
         }
 
         closeEnough = false;
@@ -236,12 +238,12 @@ public sealed class LevelOneEncounter : MonoBehaviour
 
     private void UpdateDisplay(bool bothTracked)
     {
-        title.text = LevelTwoUnlocked ? "Niveau 2 débloqué" : "Niveau 1 · Duel Pokémon";
-        scoreDisplay.text = LevelTwoUnlocked ? "Score  100" : "Score  0";
+        title.text = LevelTwoUnlocked ? "Niveau 2 · Énergie" : "Niveau 1 · Duel Pokémon";
+        scoreDisplay.text = Score switch { 200 => "Score  200", 100 => "Score  100", _ => "Score  0" };
         restartLabel.text = step == Step.TimedOut ? "Réessayer l’approche" : "Recommencer";
 
         if (step == Step.Complete)
-            instruction.text = "Niveau 1 réussi ! Présentez la carte d’Absol.";
+            instruction.text = levelTwo.Instruction;
         else if (step == Step.TimedOut)
             instruction.text = "Temps écoulé. Réessayez de rapprocher les cartes.";
         else if (!bothTracked)
