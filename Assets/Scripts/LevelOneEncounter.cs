@@ -7,7 +7,7 @@ using Vuforia;
 
 public sealed class LevelOneEncounter : MonoBehaviour
 {
-    private enum Step { FaceEachOther, Greeting, Approach, Battle, TimedOut, Complete }
+    private enum Step { FaceEachOther, Greeting, Approach, Battle, Complete }
 
     [Header("Marqueurs et modèles")]
     [SerializeField] private ImageTargetBehaviour pikachuTarget;
@@ -30,7 +30,7 @@ public sealed class LevelOneEncounter : MonoBehaviour
     [SerializeField, Range(0, 15)] private float angleTolerance = 10f;
     [SerializeField, Min(0)] private float facingDuration = 0.2f;
     [SerializeField, Min(0.1f)] private float holdDuration = 2f;
-    [SerializeField, Min(1)] private float approachTimeLimit = 15f;
+    [SerializeField, Min(0.1f)] private float greetingDuration = 3f;
 
     [Header("Interface et progression")]
     [SerializeField] private Text title;
@@ -43,6 +43,9 @@ public sealed class LevelOneEncounter : MonoBehaviour
     public int Score => levelThree.Complete ? 300 : levelTwo.Delivered ? 200 : LevelTwoUnlocked ? 100 : 0;
     private float elapsedTime;
     private string finalMessage;
+    private string timedInstruction;
+    private string previousInstruction;
+    private int displayedSeconds = -1;
 
     private Step step;
     private PlayableGraph graph;
@@ -56,7 +59,6 @@ public sealed class LevelOneEncounter : MonoBehaviour
     private AnimationClipPlayable brutalibreAttack;
     private float facingTime;
     private float animationTime;
-    private float approachTime;
     private float heldTime;
     private bool closeEnough;
     private bool facing;
@@ -109,12 +111,12 @@ public sealed class LevelOneEncounter : MonoBehaviour
         float deltaTime = Time.unscaledDeltaTime;
         if (!levelThree.Complete)
             elapsedTime += deltaTime;
-        if (step == Step.FaceEachOther || step == Step.TimedOut)
+        if (step == Step.FaceEachOther && bothTracked)
             PlayLoop(pikachuWaiting, brutalibreWaiting, deltaTime);
         if (LevelTwoUnlocked)
         {
             bool alreadyDelivered = levelTwo.Delivered;
-            levelTwo.Tick();
+            levelTwo.Tick(deltaTime);
             if (!alreadyDelivered && levelTwo.Delivered)
                 levelThree.Begin();
             if (levelTwo.Delivered)
@@ -122,13 +124,19 @@ public sealed class LevelOneEncounter : MonoBehaviour
         }
         else if (bothTracked)
             Advance(pikachuTarget.transform, brutalibreTarget.transform, deltaTime);
+        else
+        {
+            facingTime = 0f;
+            heldTime = 0f;
+            facing = false;
+            closeEnough = false;
+        }
 
         UpdateDisplay(bothTracked);
     }
 
     private static bool AreFacing(Transform a, Transform b, Vector3 aToB, float angle)
     {
-        // The printed top of a Vuforia image target points along its local +Z axis.
         Vector3 directionA = Vector3.ProjectOnPlane(aToB, a.up);
         Vector3 directionB = Vector3.ProjectOnPlane(-aToB, b.up);
         return Vector3.Dot(a.up, b.up) >= 0.85f
@@ -160,7 +168,7 @@ public sealed class LevelOneEncounter : MonoBehaviour
             case Step.Greeting:
                 readyToApproach |= distance > separationDistance;
                 PlayLoop(pikachuGreeting, brutalibreGreeting, deltaTime);
-                if (animationTime >= Mathf.Max(pikachuWaving.length, brutalibreWaving.length))
+                if (animationTime >= greetingDuration)
                     step = Step.Approach;
                 break;
 
@@ -172,18 +180,7 @@ public sealed class LevelOneEncounter : MonoBehaviour
                     StartAnimations(pikachuAttack, brutalibreAttack);
                 }
                 else
-                {
-                    approachTime += deltaTime;
-                    if (approachTime >= approachTimeLimit)
-                    {
-                        step = Step.TimedOut;
-                        StartAnimations(pikachuWaiting, brutalibreWaiting);
-                    }
-                    else
-                    {
-                        PlayLoop(pikachuGreeting, brutalibreGreeting, deltaTime);
-                    }
-                }
+                    PlayLoop(pikachuGreeting, brutalibreGreeting, deltaTime);
                 break;
 
             case Step.Battle:
@@ -228,35 +225,31 @@ public sealed class LevelOneEncounter : MonoBehaviour
 
     public void Restart()
     {
-        if (step == Step.TimedOut)
+        if (LevelTwoUnlocked && levelTwo.TimedOut)
         {
-            step = Step.Approach;
-            StartAnimations(pikachuGreeting, brutalibreGreeting);
-        }
-        else
-        {
-            step = Step.FaceEachOther;
-            StartAnimations(pikachuWaiting, brutalibreWaiting);
-            levelTwo.ResetLevel();
-            levelThree.ResetLevel();
-            elapsedTime = 0f;
-            finalMessage = null;
+            levelTwo.RetryTransport();
+            return;
         }
 
+        step = Step.FaceEachOther;
+        StartAnimations(pikachuWaiting, brutalibreWaiting);
+        levelTwo.ResetLevel();
+        levelThree.ResetLevel();
+        elapsedTime = 0f;
+        finalMessage = null;
         closeEnough = false;
         facing = false;
         readyToApproach = false;
         facingTime = 0f;
-        approachTime = 0f;
         heldTime = 0f;
     }
 
     private void UpdateDisplay(bool bothTracked)
     {
-        title.text = levelTwo.Delivered ? "Niveau 3 · Victoire" :
-            LevelTwoUnlocked ? "Niveau 2 · Énergie" : "Niveau 1 · Duel Pokémon";
+        title.text = levelTwo.Delivered ? "Niveau 3" :
+            LevelTwoUnlocked ? "Niveau 2" : "Niveau 1";
         scoreDisplay.text = Score switch { 300 => "Score  300", 200 => "Score  200", 100 => "Score  100", _ => "Score  0" };
-        restartLabel.text = step == Step.TimedOut ? "Réessayer l’approche" : "Recommencer";
+        restartLabel.text = levelTwo.TimedOut ? "Réessayer le transport" : "Recommencer";
 
         if (levelThree.Complete)
         {
@@ -266,9 +259,7 @@ public sealed class LevelOneEncounter : MonoBehaviour
         else if (levelTwo.Delivered)
             instruction.text = levelThree.Instruction;
         else if (step == Step.Complete)
-            instruction.text = levelTwo.Instruction;
-        else if (step == Step.TimedOut)
-            instruction.text = "Temps écoulé. Réessayez de rapprocher les cartes.";
+            instruction.text = EnergyInstruction();
         else if (!bothTracked)
             instruction.text = step == Step.FaceEachOther
                 ? "Présentez les cartes de Pikachu et de Brutalibré."
@@ -278,7 +269,8 @@ public sealed class LevelOneEncounter : MonoBehaviour
             {
                 Step.FaceEachOther => "Tournez le haut de chaque carte vers l’autre.",
                 Step.Greeting => "Pikachu et Brutalibré se saluent.",
-                Step.Approach => ApproachInstruction(),
+                Step.Approach => readyToApproach ? "Rapprochez les cartes face à face."
+                    : "Écartez un peu les cartes, puis rapprochez-les.",
                 Step.Battle => facing && closeEnough
                     ? "Le combat commence ! Gardez les cartes proches et face à face."
                     : "Combat en pause. Rapprochez les cartes face à face.",
@@ -286,12 +278,19 @@ public sealed class LevelOneEncounter : MonoBehaviour
             };
     }
 
-    private string ApproachInstruction()
+    private string EnergyInstruction()
     {
-        int remaining = Mathf.Max(0, Mathf.CeilToInt(approachTimeLimit - approachTime));
-        if (!readyToApproach)
-            return $"Écartez un peu les cartes, puis rapprochez-les. ({remaining} s)";
+        int seconds = levelTwo.RemainingSeconds;
+        string message = levelTwo.Instruction;
+        if (seconds < 0)
+            return message;
 
-        return $"Rapprochez les cartes face à face. ({remaining} s)";
+        if (seconds != displayedSeconds || message != previousInstruction)
+        {
+            displayedSeconds = seconds;
+            previousInstruction = message;
+            timedInstruction = $"Temps restant {seconds} s\n{message}";
+        }
+        return timedInstruction;
     }
 }

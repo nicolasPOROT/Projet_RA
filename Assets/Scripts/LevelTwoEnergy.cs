@@ -3,7 +3,7 @@ using Vuforia;
 
 public sealed class LevelTwoEnergy : MonoBehaviour
 {
-    private enum Step { PlaceArena, PickUp, Carry, Delivered }
+    private enum Step { PlaceArena, PickUp, Carry, TimedOut, Delivered }
 
     [SerializeField] private ImageTargetBehaviour pikachuTarget;
     [SerializeField] private ImageTargetBehaviour brutalibreTarget;
@@ -17,8 +17,10 @@ public sealed class LevelTwoEnergy : MonoBehaviour
     [SerializeField, Min(0.01f)] private float minimumCardDistance = 0.08f;
     [SerializeField, Min(0.01f)] private float arenaCenterTolerance = 0.045f;
     [SerializeField, Min(0.01f)] private float pickupCardDistance = 0.14f;
+    [SerializeField, Min(1f)] private float transportTimeLimit = 30f;
 
     private Step step;
+    private float remainingTime;
     private Quaternion energyOrientation;
     private Vector3 midpointInArena;
 
@@ -28,6 +30,8 @@ public sealed class LevelTwoEnergy : MonoBehaviour
     }
 
     public bool Delivered => step == Step.Delivered;
+    public bool TimedOut => step == Step.TimedOut;
+    public int RemainingSeconds => step == Step.Carry ? Mathf.CeilToInt(remainingTime) : -1;
     public string Instruction { get; private set; }
 
     public void Begin()
@@ -45,19 +49,25 @@ public sealed class LevelTwoEnergy : MonoBehaviour
         arenaTarget.gameObject.SetActive(false);
     }
 
-    public void Tick()
+    public void RetryTransport()
     {
-        bool pikachuLocated = IsTracked(pikachuTarget) || (step >= Step.Carry &&
+        step = Step.PickUp;
+        Instruction = "Approchez la carte Énergie de la carte Arène.";
+    }
+
+    public void Tick(float deltaTime)
+    {
+        bool pikachuLocated = IsTracked(pikachuTarget) || (Delivered &&
             pikachuTarget.isActiveAndEnabled && pikachuTarget.TargetStatus.Status == Status.EXTENDED_TRACKED);
         UpdateState(pikachuLocated, IsTracked(brutalibreTarget),
-            IsTracked(energyTarget), IsTracked(arenaTarget));
+            IsTracked(energyTarget), IsTracked(arenaTarget), deltaTime);
     }
 
     private static bool IsTracked(ImageTargetBehaviour target) =>
         target.isActiveAndEnabled && target.TargetStatus.Status == Status.TRACKED;
 
     private void UpdateState(bool pikachuTracked, bool brutalibreTracked, bool energyTracked,
-        bool arenaTracked)
+        bool arenaTracked, float deltaTime)
     {
         Transform arena = arenaTarget.transform;
         Transform pikachu = pikachuTarget.transform;
@@ -73,6 +83,9 @@ public sealed class LevelTwoEnergy : MonoBehaviour
         }
 
         arenaModel.SetActive(arenaTracked);
+        if (TimedOut)
+            return;
+
         if (step == Step.PickUp)
         {
             if (arenaTracked && pikachuTracked && brutalibreTracked)
@@ -86,16 +99,17 @@ public sealed class LevelTwoEnergy : MonoBehaviour
                 energyModel.gameObject.SetActive(false);
 
             if (!arenaTracked || !energyTracked ||
-                Vector3.Distance(energyTarget.transform.position, arena.position) > pickupCardDistance)
+                (energyTarget.transform.position - arena.position).sqrMagnitude > pickupCardDistance * pickupCardDistance)
             {
-                Instruction = "Approchez la carte D (Energy) de la carte C (Arène).";
+                Instruction = "Approchez la carte Énergie de la carte Arène.";
                 return;
             }
 
             step = Step.Carry;
+            remainingTime = transportTimeLimit;
             ShowEnergy(EnergyGripPosition(), energyTarget.transform.rotation);
             dropZone.gameObject.SetActive(pikachuTracked);
-            Instruction = "Placez la carte D sur la cible lumineuse à côté de Pikachu.";
+            Instruction = "Posez l’énergie près de Pikachu.";
             return;
         }
 
@@ -119,7 +133,7 @@ public sealed class LevelTwoEnergy : MonoBehaviour
 
         if (!energyTracked || !pikachuTracked)
         {
-            Instruction = "Gardez la carte D et la carte Pikachu visibles pour déposer l’énergie.";
+            Instruction = "Pause. Montrez Énergie et Pikachu.";
             return;
         }
 
@@ -136,7 +150,17 @@ public sealed class LevelTwoEnergy : MonoBehaviour
             return;
         }
 
-        Instruction = "Placez la carte D sur la cible lumineuse à côté de Pikachu.";
+        remainingTime = Mathf.Max(0f, remainingTime - deltaTime);
+        if (remainingTime <= 0f)
+        {
+            step = Step.TimedOut;
+            dropZone.gameObject.SetActive(false);
+            energyModel.gameObject.SetActive(false);
+            Instruction = "Temps écoulé. Réessayez le transport.";
+            return;
+        }
+
+        Instruction = "Posez l’énergie près de Pikachu.";
     }
     private bool ArenaIsCentered(Transform arena)
     {

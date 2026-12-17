@@ -37,7 +37,7 @@ public sealed class LevelThreeReward : MonoBehaviour
         restPosition = avatar.localPosition;
         restRotation = avatar.localRotation;
         phase = Phase.Waiting;
-        Instruction = "Énergie déposée ! Présentez la carte E (Absol).";
+        Instruction = "Énergie déposée ! Présentez la carte Absol.";
     }
 
     public void Tick(float deltaTime)
@@ -61,7 +61,7 @@ public sealed class LevelThreeReward : MonoBehaviour
                 confetti.Pause();
             paused = true;
             if (!Complete)
-                Instruction = "En pause. Replacez la carte E devant la caméra.";
+                Instruction = "En pause. Replacez la carte Absol devant la caméra.";
             return;
         }
 
@@ -80,7 +80,7 @@ public sealed class LevelThreeReward : MonoBehaviour
         animationTime += deltaTime;
         if (phase == Phase.Dance)
         {
-            Instruction = "Danse de victoire ! Gardez la carte E visible.";
+            Instruction = "Danse de victoire ! Gardez la carte Absol visible.";
             float progress = Mathf.Clamp01(animationTime / danceDuration);
             float beat = progress * 8f * Mathf.PI;
             float bounce = Mathf.Abs(Mathf.Sin(beat));
@@ -101,7 +101,7 @@ public sealed class LevelThreeReward : MonoBehaviour
         avatar.SetLocalPositionAndRotation(restPosition, Quaternion.Euler(0f, 8f * sway, 0f) * restRotation);
         if (phase == Phase.Audio)
         {
-            Instruction = "Bravo ! Gardez la carte E visible.";
+            Instruction = "Bravo ! Gardez la carte Absol visible.";
             if (victoryAudio.isPlaying || animationTime == 0f)
                 return;
 
