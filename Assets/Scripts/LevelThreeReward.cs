@@ -27,7 +27,6 @@ public sealed class LevelThreeReward : MonoBehaviour
         if (phase != Phase.Locked)
             avatar.SetLocalPositionAndRotation(restPosition, restRotation);
         avatar.gameObject.SetActive(false);
-        rewardTarget.gameObject.SetActive(false);
         phase = Phase.Locked;
         paused = false;
         animationTime = 0f;
@@ -39,7 +38,6 @@ public sealed class LevelThreeReward : MonoBehaviour
         restRotation = avatar.localRotation;
         phase = Phase.Waiting;
         Instruction = "Énergie déposée ! Présentez la carte E (Absol).";
-        rewardTarget.gameObject.SetActive(true);
     }
 
     public void Tick(float deltaTime)
