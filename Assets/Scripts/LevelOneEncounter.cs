@@ -13,6 +13,7 @@ public sealed class LevelOneEncounter : MonoBehaviour
     [SerializeField] private ImageTargetBehaviour pikachuTarget;
     [SerializeField] private ImageTargetBehaviour brutalibreTarget;
     [SerializeField] private LevelTwoEnergy levelTwo;
+    [SerializeField] private LevelThreeReward levelThree;
     [SerializeField] private Animator pikachu;
     [SerializeField] private Animator brutalibre;
     [SerializeField] private AnimationClip pikachuIdle;
@@ -39,7 +40,9 @@ public sealed class LevelOneEncounter : MonoBehaviour
     [SerializeField] private UnityEvent onLevelTwoUnlocked = new();
 
     public bool LevelTwoUnlocked => step == Step.Complete;
-    public int Score => LevelTwoUnlocked ? (levelTwo.Delivered ? 200 : 100) : 0;
+    public int Score => levelThree.Complete ? 300 : levelTwo.Delivered ? 200 : LevelTwoUnlocked ? 100 : 0;
+    private float elapsedTime;
+    private string finalMessage;
 
     private Step step;
     private PlayableGraph graph;
@@ -104,10 +107,19 @@ public sealed class LevelOneEncounter : MonoBehaviour
             && brutalibreTarget.TargetStatus.Status == Status.TRACKED;
 
         float deltaTime = Time.unscaledDeltaTime;
+        if (!levelThree.Complete)
+            elapsedTime += deltaTime;
         if (step == Step.FaceEachOther || step == Step.TimedOut)
             PlayLoop(pikachuWaiting, brutalibreWaiting, deltaTime);
         if (LevelTwoUnlocked)
+        {
+            bool alreadyDelivered = levelTwo.Delivered;
             levelTwo.Tick();
+            if (!alreadyDelivered && levelTwo.Delivered)
+                levelThree.Begin();
+            if (levelTwo.Delivered)
+                levelThree.Tick(deltaTime);
+        }
         else if (bothTracked)
             Advance(pikachuTarget.transform, brutalibreTarget.transform, deltaTime);
 
@@ -226,6 +238,9 @@ public sealed class LevelOneEncounter : MonoBehaviour
             step = Step.FaceEachOther;
             StartAnimations(pikachuWaiting, brutalibreWaiting);
             levelTwo.ResetLevel();
+            levelThree.ResetLevel();
+            elapsedTime = 0f;
+            finalMessage = null;
         }
 
         closeEnough = false;
@@ -238,11 +253,19 @@ public sealed class LevelOneEncounter : MonoBehaviour
 
     private void UpdateDisplay(bool bothTracked)
     {
-        title.text = LevelTwoUnlocked ? "Niveau 2 · Énergie" : "Niveau 1 · Duel Pokémon";
-        scoreDisplay.text = Score switch { 200 => "Score  200", 100 => "Score  100", _ => "Score  0" };
+        title.text = levelTwo.Delivered ? "Niveau 3 · Victoire" :
+            LevelTwoUnlocked ? "Niveau 2 · Énergie" : "Niveau 1 · Duel Pokémon";
+        scoreDisplay.text = Score switch { 300 => "Score  300", 200 => "Score  200", 100 => "Score  100", _ => "Score  0" };
         restartLabel.text = step == Step.TimedOut ? "Réessayer l’approche" : "Recommencer";
 
-        if (step == Step.Complete)
+        if (levelThree.Complete)
+        {
+            finalMessage ??= $"Mission accomplie ! Temps total {Mathf.FloorToInt(elapsedTime / 60):00}:{Mathf.FloorToInt(elapsedTime % 60):00}";
+            instruction.text = finalMessage;
+        }
+        else if (levelTwo.Delivered)
+            instruction.text = levelThree.Instruction;
+        else if (step == Step.Complete)
             instruction.text = levelTwo.Instruction;
         else if (step == Step.TimedOut)
             instruction.text = "Temps écoulé. Réessayez de rapprocher les cartes.";

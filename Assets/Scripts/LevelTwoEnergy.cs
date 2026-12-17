@@ -9,7 +9,6 @@ public sealed class LevelTwoEnergy : MonoBehaviour
     [SerializeField] private ImageTargetBehaviour brutalibreTarget;
     [SerializeField] private ImageTargetBehaviour energyTarget;
     [SerializeField] private ImageTargetBehaviour arenaTarget;
-    [SerializeField] private ImageTargetBehaviour absolTarget;
     [SerializeField] private GameObject arenaModel;
     [SerializeField] private Transform energyModel;
     [SerializeField] private Transform dropZone;
@@ -44,7 +43,6 @@ public sealed class LevelTwoEnergy : MonoBehaviour
         HideArena();
         energyTarget.gameObject.SetActive(false);
         arenaTarget.gameObject.SetActive(false);
-        absolTarget.gameObject.SetActive(false);
     }
 
     public void Tick()
@@ -110,7 +108,7 @@ public sealed class LevelTwoEnergy : MonoBehaviour
                 ShowEnergy(depositedPosition, dropZone.rotation);
             else
                 energyModel.gameObject.SetActive(false);
-            Instruction = "Niveau 2 réussi ! Présentez la carte d’Absol.";
+            Instruction = "Énergie déposée !";
             return;
         }
 
@@ -128,13 +126,13 @@ public sealed class LevelTwoEnergy : MonoBehaviour
         // The unit cube's local X/Z bounds match the visible rectangle.
         Vector3 cardCenter = dropZone.InverseTransformPoint(energyTarget.transform.position);
         float height = Vector3.Dot(energyTarget.transform.position - dropZone.position, dropZone.up);
-        if (Mathf.Abs(cardCenter.x) <= 0.5f && Mathf.Abs(cardCenter.z) <= 0.5f && Mathf.Abs(height) <= 0.04f)
+        if (Mathf.Abs(cardCenter.x) <= 0.5f && Mathf.Abs(cardCenter.z) <= 0.5f && Mathf.Abs(height) <= 0.5f)
         {
             step = Step.Delivered;
             dropZone.gameObject.SetActive(false);
             ShowEnergy(depositedPosition, dropZone.rotation);
-            absolTarget.gameObject.SetActive(true);
-            Instruction = "Niveau 2 réussi ! Présentez la carte d’Absol.";
+            energyTarget.gameObject.SetActive(false);
+            Instruction = "Énergie déposée !";
             return;
         }
 
